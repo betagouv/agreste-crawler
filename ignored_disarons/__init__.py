@@ -1,12 +1,13 @@
 """Skip rules for Disarons that should not drive CMS page updates.
 
 See ``ignored_disarons.classify`` for curated lists, non-public / cutoff checks,
-and ``classify_disaron``.
+regional prefixes, and ``classify_disaron``.
 """
 
 from ignored_disarons.classify import (
     DATA_CUTOFF,
     DEFAULT_NOT_UPLOADED_YET_FILE,
+    DEFAULT_REGIONAL_PREFIXES_FILE,
     DEFAULT_WILL_NOT_UPLOAD_FILE,
     DISAR_PUBLIC,
     PUBLICATION_CUTOFF,
@@ -15,6 +16,7 @@ from ignored_disarons.classify import (
     SKIP_REASON_DATA_CUTOFF,
     SKIP_REASON_NON_PUBLIC,
     SKIP_REASON_PUBLICATION_CUTOFF,
+    SKIP_REASON_REGIONAL_CONTENT,
     CutoffClassifyResult,
     DisaronClassification,
     DisaronClassificationKind,
@@ -23,7 +25,9 @@ from ignored_disarons.classify import (
     classify_missing_by_cutoff,
     format_upload_exception_skip,
     is_non_public,
+    is_regional_disaron,
     load_disaron_meta,
+    load_regional_prefixes,
     load_upload_exception_reasons,
     missing_page_before_cutoff_error,
 )
@@ -31,6 +35,7 @@ from ignored_disarons.classify import (
 __all__ = [
     "DATA_CUTOFF",
     "DEFAULT_NOT_UPLOADED_YET_FILE",
+    "DEFAULT_REGIONAL_PREFIXES_FILE",
     "DEFAULT_WILL_NOT_UPLOAD_FILE",
     "DISAR_PUBLIC",
     "PUBLICATION_CUTOFF",
@@ -39,6 +44,7 @@ __all__ = [
     "SKIP_REASON_DATA_CUTOFF",
     "SKIP_REASON_NON_PUBLIC",
     "SKIP_REASON_PUBLICATION_CUTOFF",
+    "SKIP_REASON_REGIONAL_CONTENT",
     "CutoffClassifyResult",
     "DisaronClassification",
     "DisaronClassificationKind",
@@ -47,7 +53,9 @@ __all__ = [
     "classify_missing_by_cutoff",
     "format_upload_exception_skip",
     "is_non_public",
+    "is_regional_disaron",
     "load_disaron_meta",
+    "load_regional_prefixes",
     "load_upload_exception_reasons",
     "missing_page_before_cutoff_error",
 ]

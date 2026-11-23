@@ -10,8 +10,10 @@ Skip checks, in order:
 
 1. Curated lists in this package:
    ``will_not_upload`` (never upload) and ``not_uploaded_yet`` (deferred).
-2. Non-public: Disarons JSON restit communities lack ``DISAR-PUBLIC``.
-3. Too recent for the crawl: publication after ``2026-03-01``, or data after
+2. Regional content: ``disaron:nom`` starts with a prefix from
+   ``ignored_disarons/data/regional_disaron_prefixes.txt``.
+3. Non-public: Disarons JSON restit communities lack ``DISAR-PUBLIC``.
+4. Too recent for the crawl: publication after ``2026-03-01``, or data after
    ``2026-09-30`` (type ``t``, or type ``p`` with ``SeriesLongues`` in the nom).
 
 Anything else is ``other`` — the caller should look up the page as usual.
@@ -27,8 +29,10 @@ from __future__ import annotations
 import csv
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -39,12 +43,16 @@ DATA_CUTOFF = date(2026, 9, 30)
 SKIP_REASON_PUBLICATION_CUTOFF = "Publication published after 2026-03-01"
 SKIP_REASON_DATA_CUTOFF = "Data published after 2026-09-30"
 SKIP_REASON_NON_PUBLIC = "Non-public page"
+SKIP_REASON_REGIONAL_CONTENT = "Contenu régional"
 SKIP_LABEL_WILL_NOT_UPLOAD = "will not upload"
 SKIP_LABEL_NOT_UPLOADED_YET = "not uploaded yet"
 DISAR_PUBLIC = "DISAR-PUBLIC"
 
 DEFAULT_WILL_NOT_UPLOAD_FILE = "ignored_disarons/2026-10-28_will_not_upload.csv"
 DEFAULT_NOT_UPLOADED_YET_FILE = "ignored_disarons/2026-10-28_not_uploaded_yet.csv"
+DEFAULT_REGIONAL_PREFIXES_FILE = (
+    "ignored_disarons/data/regional_disaron_prefixes.txt"
+)
 
 CutoffClassifyResult = Literal[
     "skip_publication",
@@ -56,6 +64,7 @@ CutoffClassifyResult = Literal[
 DisaronClassificationKind = Literal[
     "will_not_upload",
     "not_uploaded_yet",
+    "regional_content",
     "non_public",
     "after_publication_cutoff",
     "after_data_cutoff",
@@ -330,16 +339,42 @@ def format_upload_exception_skip(label: str, reason: str) -> str:
     return label
 
 
+@lru_cache(maxsize=8)
+def load_regional_prefixes(
+    path: str = DEFAULT_REGIONAL_PREFIXES_FILE,
+) -> tuple[str, ...]:
+    """Load regional ``disaron:nom`` prefixes (longest first)."""
+    prefix_path = Path(path)
+    if not prefix_path.exists():
+        raise FileNotFoundError(f"Regional prefixes file not found: {prefix_path}")
+    prefixes = [
+        line.strip()
+        for line in prefix_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    return tuple(sorted(prefixes, key=len, reverse=True))
+
+
+def is_regional_disaron(disaron_nom: str, prefixes: Sequence[str]) -> bool:
+    """True when stripped nom starts with one of ``prefixes`` (longest-first)."""
+    nom = disaron_nom.strip()
+    if not nom:
+        return False
+    return any(nom.startswith(prefix) for prefix in prefixes)
+
+
 def classify_disaron(
     disaron_nom: str,
     *,
     meta_by_nom: dict[str, DisaronMeta],
     will_not_upload: dict[str, str],
     not_uploaded_yet: dict[str, str],
+    regional_prefixes: Sequence[str] | None = None,
 ) -> DisaronClassification:
     """Classify a Disaron nom before PublicationPage lookup.
 
-    Priority: curated upload exceptions → non-public → post-cutoff → other.
+    Priority: curated upload exceptions → regional prefix → non-public →
+    post-cutoff → other.
     """
     if disaron_nom in will_not_upload:
         return DisaronClassification(
@@ -356,6 +391,17 @@ def classify_disaron(
                 SKIP_LABEL_NOT_UPLOADED_YET,
                 not_uploaded_yet[disaron_nom],
             ),
+        )
+
+    prefixes = (
+        tuple(regional_prefixes)
+        if regional_prefixes is not None
+        else load_regional_prefixes()
+    )
+    if is_regional_disaron(disaron_nom, prefixes):
+        return DisaronClassification(
+            kind="regional_content",
+            reason=SKIP_REASON_REGIONAL_CONTENT,
         )
 
     meta = meta_by_nom.get(disaron_nom)

@@ -13,6 +13,24 @@ Appeared noms whose ``disaron:Date_premiere_publication`` is on or after the
 confirmed old-dump date are written to ``new_content`` (+ ``_ignored``); the
 rest stay in ``appeared_content``. The dump date is guessed from the ``--old``
 filename prefix and always confirmed interactively.
+
+Example::
+
+    python -m content_updater.compare_dumps \\
+      --old 2026-05-18_Disarons.json \\
+      --new 2026-11-13_Disarons.json \\
+      --output-dir content_updater/output
+
+Flag defaults:
+
+- ``--old``: ``2026-05-18_Disarons.json``
+- ``--new``: ``2026-11-13_Disarons.json``
+- ``--output-dir``: ``content_updater/output``
+- ``--field-list``: ``content_updater/data/Disaron_field_list.json``
+- ``--will-not-upload``: ``ignored_disarons/2026-10-28_will_not_upload.csv``
+- ``--not-uploaded-yet``: ``ignored_disarons/2026-10-28_not_uploaded_yet.csv``
+- ``--disaron-mapping-files``: ``2026-11-05_Inventaire-Nuxeo-v20.csv``
+  and ``2026-10-28_data_disaron_old_new_mapping.csv``
 """
 
 from __future__ import annotations
@@ -74,7 +92,9 @@ DEFAULT_FIELD_LIST = "content_updater/data/Disaron_field_list.json"
 NORMAL_KINDS = frozenset(
     {"other", "after_publication_cutoff", "after_data_cutoff"}
 )
-IGNORED_KINDS = frozenset({"will_not_upload", "not_uploaded_yet"})
+IGNORED_KINDS = frozenset(
+    {"will_not_upload", "not_uploaded_yet", "regional_content"}
+)
 
 
 @dataclass(frozen=True)
