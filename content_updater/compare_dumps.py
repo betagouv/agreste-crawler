@@ -1,18 +1,35 @@
 """
-Compare two Disaron JSON dumps and write appeared / disappeared / renames /
-changed CSVs, split into normal vs ``*_ignored`` via ``classify_disaron``.
+Compare two Disaron JSON dumps and write five CSV families, each split into
+normal vs ``*_ignored`` via ``classify_disaron``.
 
-Only ``DISAR-PUBLIC`` docs are considered. After-cutoff classifications stay in
-the normal (non-ignored) files.
+Output types:
 
-Renames are detected from:
-- exact title match (strip + casefold; no fuzzy / near-title matching), and/or
-- ``disaron_mapper`` old→new mappings (``DEFAULT_DISARON_MAPPING_FILES``).
+- ``changed_content``: same ``disaron:nom`` in both dumps with at least one
+  field differing per ``--field-list``.
+- ``renames``: old-only → new pairing via exact title match and/or
+  ``disaron_mapper``.
+- ``new_content``: ``disaron:nom`` present only in the new dump, not a rename, 
+  and ``disaron:Date_premiere_publication`` on or after the
+  confirmed old-dump date.
+- ``appeared_content``: same new-only candidates as ``new_content``, but
+  premiere publication before the confirmed old-dump date (or missing /
+  unparseable). Could have been republished after being unpublished, should be
+  checked.
+- ``disappeared_content``: ``disaron:nom`` present only in the old dump, not a
+  rename ``before``. Could have been unpublished, should be checked.
 
-Appeared noms whose ``disaron:Date_premiere_publication`` is on or after the
-confirmed old-dump date are written to ``new_content`` (+ ``_ignored``); the
-rest stay in ``appeared_content``. The dump date is guessed from the ``--old``
-filename prefix and always confirmed interactively.
+Only public records are considered (``is_non_public`` filtered out); docs with
+bad titles are skipped. Classification kinds ``other``,
+``after_publication_cutoff``, and ``after_data_cutoff`` stay in the normal
+files; ``will_not_upload``, ``not_uploaded_yet``, and ``regional_content`` go
+to the matching ``*_ignored`` CSVs.
+
+Renames are detected from exact title match (strip + casefold; same-title
+lists are zipped, extras stay in appeared/disappeared) and/or mapper
+old→new when the mapped nom is present in the new dump.
+
+The old-dump date is guessed from the ``--old`` filename ``YYYY-MM-DD`` prefix
+and always confirmed interactively; it is used only to split appeared vs new.
 
 Example::
 
