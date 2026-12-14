@@ -1,6 +1,6 @@
 """
-Compare two Disaron JSON dumps and write five CSV families, each split into
-normal vs ``*_ignored`` via ``classify_disaron``.
+Compare two Disaron JSON dumps and write five CSV families (each split into
+normal vs ``*_ignored`` via ``classify_disaron``) plus ``errors.csv``.
 
 Output types:
 
@@ -23,6 +23,10 @@ bad titles are skipped. Classification kinds ``other``,
 ``after_publication_cutoff``, and ``after_data_cutoff`` stay in the normal
 files; ``will_not_upload``, ``not_uploaded_yet``, and ``regional_content`` go
 to the matching ``*_ignored`` CSVs.
+
+``errors.csv`` records cases that do not land in the five families above:
+``title_mismatch``, ``duplicate_nom``, ``rename_dropped_missing_classification``,
+``rename_dropped_mixed_ignore``, and ``missing_classification``.
 
 Renames are detected from exact title match (strip + casefold; same-title
 lists are zipped, extras stay in appeared/disappeared) and/or mapper
@@ -280,8 +284,28 @@ def props(doc: dict[str, Any]) -> dict[str, Any]:
     return p if isinstance(p, dict) else {}
 
 
-def load_public_records(path: Path, *, side: str) -> dict[str, DisaronRecord]:
+def build_error_row(
+    *,
+    error_kind: str,
+    side: str = "",
+    nom: str = "",
+    nom_after: str = "",
+    detail: str = "",
+) -> dict[str, Any]:
+    return {
+        "error_kind": error_kind,
+        "side": side,
+        "disaron:nom": nom,
+        "disaron:nom_after": nom_after,
+        "detail": detail,
+    }
+
+
+def load_public_records(
+    path: Path, *, side: str
+) -> tuple[dict[str, DisaronRecord], list[dict[str, Any]]]:
     out: dict[str, DisaronRecord] = {}
+    errors: list[dict[str, Any]] = []
     for doc in iter_docs(path):
         p = props(doc)
         nom = (p.get("disaron:nom") or "").strip()
@@ -304,14 +328,34 @@ def load_public_records(path: Path, *, side: str) -> dict[str, DisaronRecord]:
 
         title = checked_title(doc, side=side, nom=nom)
         if title is None:
-            # Title inconsistency: still skip from outputs.
+            errors.append(
+                build_error_row(
+                    error_kind="title_mismatch",
+                    side=side,
+                    nom=nom,
+                    detail=(
+                        f"doc.title={doc.get('title')!r} "
+                        f"dc:title={p.get('dc:title')!r}"
+                    ),
+                )
+            )
             continue
 
         date_raw = p.get("disaron:Date_premiere_publication")
         date_s = "" if date_raw is None else str(date_raw)
         type_s = meta.type_disaron
         if nom in out:
-            eprint(f"ERROR duplicate disaron:nom in {side} dump: {nom!r} (keeping first)")
+            eprint(
+                f"ERROR duplicate disaron:nom in {side} dump: {nom!r} (keeping first)"
+            )
+            errors.append(
+                build_error_row(
+                    error_kind="duplicate_nom",
+                    side=side,
+                    nom=nom,
+                    detail="keeping first",
+                )
+            )
             continue
         out[nom] = DisaronRecord(
             nom=nom,
@@ -321,7 +365,7 @@ def load_public_records(path: Path, *, side: str) -> dict[str, DisaronRecord]:
             doc=doc,
             meta=meta,
         )
-    return out
+    return out, errors
 
 
 def get_field_value(
@@ -615,11 +659,12 @@ def main(argv: list[str] | None = None) -> int:
     nom_map = load_disaron_nom_map(args.disaron_mapping_files)
 
     eprint(f"Loading old dump (public only): {old_path}")
-    old = load_public_records(old_path, side="old")
+    old, old_errors = load_public_records(old_path, side="old")
     eprint(f"  {len(old)} public records")
     eprint(f"Loading new dump (public only): {new_path}")
-    new = load_public_records(new_path, side="new")
+    new, new_errors = load_public_records(new_path, side="new")
     eprint(f"  {len(new)} public records")
+    errors: list[dict[str, Any]] = old_errors + new_errors
 
     old_noms = set(old)
     new_noms = set(new)
@@ -658,6 +703,22 @@ def main(argv: list[str] | None = None) -> int:
             rename_befores.add(before)
             if after in new_only:
                 rename_afters_new_only.add(after)
+            missing = []
+            if c_before is None:
+                missing.append("before")
+            if c_after is None:
+                missing.append("after")
+            errors.append(
+                build_error_row(
+                    error_kind="rename_dropped_missing_classification",
+                    nom=before,
+                    nom_after=after,
+                    detail=(
+                        f"evidence={evidence}; missing classification on "
+                        + "+".join(missing)
+                    ),
+                )
+            )
             continue
 
         before_ignored = is_ignored_kind(c_before.kind)
@@ -670,6 +731,18 @@ def main(argv: list[str] | None = None) -> int:
             eprint(
                 f"ERROR rename pair mixed ignore status: "
                 f"{before!r} ({c_before.kind}) -> {after!r} ({c_after.kind})"
+            )
+            errors.append(
+                build_error_row(
+                    error_kind="rename_dropped_mixed_ignore",
+                    nom=before,
+                    nom_after=after,
+                    detail=(
+                        f"evidence={evidence}; "
+                        f"{before!r} ({c_before.kind}) -> "
+                        f"{after!r} ({c_after.kind})"
+                    ),
+                )
             )
             continue
 
@@ -704,6 +777,14 @@ def main(argv: list[str] | None = None) -> int:
     for nom in sorted(new_only - rename_afters_new_only):
         c = classifications.get(nom)
         if c is None:
+            errors.append(
+                build_error_row(
+                    error_kind="missing_classification",
+                    side="new",
+                    nom=nom,
+                    detail="appeared",
+                )
+            )
             continue
         record = new[nom]
         if is_ignored_kind(c.kind):
@@ -716,6 +797,14 @@ def main(argv: list[str] | None = None) -> int:
     for nom in sorted(old_only - rename_befores):
         c = classifications.get(nom)
         if c is None:
+            errors.append(
+                build_error_row(
+                    error_kind="missing_classification",
+                    side="old",
+                    nom=nom,
+                    detail="disappeared",
+                )
+            )
             continue
         record = old[nom]
         if is_ignored_kind(c.kind):
@@ -728,6 +817,13 @@ def main(argv: list[str] | None = None) -> int:
     for nom in sorted(common):
         c = classifications.get(nom)
         if c is None:
+            errors.append(
+                build_error_row(
+                    error_kind="missing_classification",
+                    nom=nom,
+                    detail="changed",
+                )
+            )
             continue
         old_rec = old[nom]
         new_rec = new[nom]
@@ -828,6 +924,14 @@ def main(argv: list[str] | None = None) -> int:
         changed_ignored_fields,
         changed_ignored,
     )
+    error_fields = [
+        "error_kind",
+        "side",
+        "disaron:nom",
+        "disaron:nom_after",
+        "detail",
+    ]
+    write_csv(output_dir / "errors.csv", error_fields, errors)
 
     eprint(
         "Wrote CSVs:",
@@ -835,7 +939,8 @@ def main(argv: list[str] | None = None) -> int:
         f"new={len(new_normal)}/{len(new_ignored)} ignored,",
         f"disappeared={len(disappeared_normal)}/{len(disappeared_ignored)} ignored,",
         f"renames={len(renames_normal)}/{len(renames_ignored)} ignored,",
-        f"changed={len(changed_normal)}/{len(changed_ignored)} ignored",
+        f"changed={len(changed_normal)}/{len(changed_ignored)} ignored,",
+        f"errors={len(errors)}",
     )
     return 0
 
