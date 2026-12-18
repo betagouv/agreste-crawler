@@ -97,3 +97,6 @@ clean_text_fields *args:
 migrate_to_freeform_publications *args:
     PYTHONPATH=. uv run python -m data_migration.migrate_to_freeform_publications "$@"
 
+set_publication_page_type *args:
+    PYTHONPATH=. uv run python -m data_migration.set_publication_page_type "$@"
+
